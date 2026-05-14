@@ -1,0 +1,42 @@
+name: Bug report
+description: Something is broken
+labels: [bug, triage]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - edge gateway
+        - ingestion service
+        - api service
+        - fleet service
+        - web dashboard
+        - deploy / helm
+        - docs
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `--version` flag or the chart appVersion
+    validations: { required: true }
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes:
+      label: Repro steps
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (redact PII)
+      render: shell

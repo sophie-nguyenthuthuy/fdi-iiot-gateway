@@ -1,0 +1,84 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+
+# Go
+*.test
+*.out
+vendor/
+go.work
+go.work.sum
+coverage.txt
+coverage.html
+
+# Node
+node_modules/
+.next/
+.turbo/
+.pnpm-store/
+.npm/
+*.tsbuildinfo
+.env*.local
+
+# Python (simulator scripts)
+__pycache__/
+*.pyc
+.venv/
+.venv-*/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local data
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.bolt
+
+# Secrets / certs (never commit)
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+!**/testdata/*.pem
+!**/testdata/*.key
+!**/testdata/*.crt
+secrets/
+.envrc
+.env
+.env.local
+.env.*.local
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Helm
+charts/*.tgz
+deploy/helm/*/charts/
+
+# Logs
+*.log
+logs/
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Build artifacts
+deploy/helm/*.tgz
+deploy/k8s/rendered/

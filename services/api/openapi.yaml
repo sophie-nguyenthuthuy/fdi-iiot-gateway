@@ -1,0 +1,161 @@
+openapi: 3.1.0
+info:
+  title: FDI IIoT Gateway API
+  version: "1.0.0"
+  description: |
+    Customer-facing REST API for the FDI IIoT Gateway platform.
+
+    All endpoints below `/v1` require a Bearer token issued by the configured
+    OIDC provider. The token must carry a `tenant_id` claim and at least the
+    `viewer` role.
+servers:
+  - url: https://api.fdi-iiot.vn
+  - url: http://localhost:8081
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Gateway:
+      type: object
+      required: [id, tenant_id, status, last_seen]
+      properties:
+        id:           { type: string, example: gw-acme-bn-line01 }
+        tenant_id:    { type: string, example: acme }
+        site:         { type: string, example: bacninh-plant1 }
+        line:         { type: string, example: assembly-line-01 }
+        status:       { type: string, enum: [online, degraded, offline] }
+        last_seen:    { type: string, format: date-time }
+        version:      { type: string, example: "1.0.3" }
+        buffer_depth: { type: integer }
+    TimeBucket:
+      type: object
+      properties:
+        t:   { type: string, format: date-time }
+        avg: { type: number }
+        min: { type: number }
+        max: { type: number }
+        n:   { type: integer }
+    Sample:
+      type: object
+      properties:
+        ts:    { type: string, format: date-time }
+        value: { type: number, nullable: true }
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200": { description: ok }
+
+  /v1/version:
+    get:
+      summary: Service version
+      security: []
+      responses:
+        "200": { description: ok }
+
+  /v1/gateways:
+    get:
+      summary: List gateways visible to the authenticated tenant
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Gateway" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/gateways/{gateway_id}/tags/{source}/{tag}/latest:
+    get:
+      summary: Latest sample for one tag
+      parameters:
+        - in: path
+          name: gateway_id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: source
+          required: true
+          schema: { type: string }
+        - in: path
+          name: tag
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sample" }
+        "404":
+          description: tag has no samples
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/gateways/{gateway_id}/tags/{source}/{tag}/series:
+    get:
+      summary: Time-bucketed aggregate series
+      parameters:
+        - in: path
+          name: gateway_id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: source
+          required: true
+          schema: { type: string }
+        - in: path
+          name: tag
+          required: true
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+        - in: query
+          name: bucket
+          schema: { type: string, example: "1 minute" }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TimeBucket" }
+        "400":
+          description: bad request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/sites:
+    get:
+      summary: List sites for the tenant
+      responses:
+        "200": { description: ok }
+
+  /v1/users/me:
+    get:
+      summary: Return the authenticated user's profile
+      responses:
+        "200": { description: ok }

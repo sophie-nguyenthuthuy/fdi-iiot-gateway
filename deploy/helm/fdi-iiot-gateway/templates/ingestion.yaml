@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fdi.fullname" . }}-ingestion
+  labels:
+    {{- include "fdi.componentLabels" (merge (dict "component" "ingestion") .) | nindent 4 }}
+spec:
+  replicas: {{ .Values.ingestion.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: ingestion
+  template:
+    metadata:
+      labels:
+        {{- include "fdi.componentLabels" (merge (dict "component" "ingestion") .) | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: ingestion
+          image: {{ include "fdi.image" (dict "repo" .Values.ingestion.image.repository "root" .) }}
+          env:
+            - name: MQTT_BROKER
+              value: {{ .Values.ingestion.env.MQTT_BROKER | quote }}
+            - name: MQTT_TOPIC
+              value: {{ .Values.ingestion.env.MQTT_TOPIC | quote }}
+            - name: MQTT_CA_FILE
+              value: /etc/mqtt/ca.pem
+            - name: MQTT_CERT_FILE
+              value: /etc/mqtt/tls.crt
+            - name: MQTT_KEY_FILE
+              value: /etc/mqtt/tls.key
+            - name: TIMESCALE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.db.timescale.secretName }}
+                  key: dsn
+            - name: LOG_LEVEL
+              value: {{ .Values.ingestion.env.LOG_LEVEL | quote }}
+          volumeMounts:
+            - name: mqtt-tls
+              mountPath: /etc/mqtt
+              readOnly: true
+          ports:
+            - containerPort: 9100
+              name: metrics
+          resources:
+            {{- toYaml .Values.ingestion.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 9100 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: mqtt-tls
+          secret:
+            secretName: {{ include "fdi.fullname" . }}-mqtt-ingestion
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "fdi.fullname" . }}-ingestion
+spec:
+  minAvailable: {{ .Values.ingestion.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: ingestion

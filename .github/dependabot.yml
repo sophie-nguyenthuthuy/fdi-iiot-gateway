@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /edge
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    labels: [deps, edge]
+
+  - package-ecosystem: gomod
+    directory: /services/ingestion
+    schedule: { interval: weekly }
+    labels: [deps, services]
+
+  - package-ecosystem: gomod
+    directory: /services/api
+    schedule: { interval: weekly }
+    labels: [deps, services]
+
+  - package-ecosystem: gomod
+    directory: /services/fleet
+    schedule: { interval: weekly }
+    labels: [deps, services]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    labels: [deps, web]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    labels: [deps, ci]
+
+  - package-ecosystem: docker
+    directory: /edge
+    schedule: { interval: monthly }
+    labels: [deps, edge]

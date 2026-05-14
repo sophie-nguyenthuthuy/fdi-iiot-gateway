@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #fafafa;
+  --fg: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: theme("fontFamily.sans");
+}
+
+.status-dot {
+  @apply inline-block w-2.5 h-2.5 rounded-full mr-2;
+}
+.status-dot--online   { @apply bg-status-online; }
+.status-dot--degraded { @apply bg-status-degraded; }
+.status-dot--offline  { @apply bg-status-offline; }

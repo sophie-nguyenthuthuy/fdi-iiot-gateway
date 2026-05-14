@@ -1,0 +1,127 @@
+## Default values for the FDI IIoT Gateway cloud control plane.
+## Override per environment with values.production.yaml / values.staging.yaml.
+
+image:
+  registry: ghcr.io/fdi-iiot
+  pullPolicy: IfNotPresent
+  tag: ""    # defaults to .Chart.AppVersion
+
+imagePullSecrets: []
+
+## ---------------------------------------------------------------------------
+## Global multi-tenant / security knobs
+## ---------------------------------------------------------------------------
+global:
+  environment: production
+  domain: fdi-iiot.vn
+  ## OIDC config consumed by the API + web
+  oidc:
+    issuer: https://auth.fdi-iiot.vn/realms/fdi
+    audience: fdi-api
+    webClientId: fdi-web
+  ## In-country data residency (Decree 53/2022). Set to true to use the
+  ## VN-resident TimescaleDB replica as the primary read.
+  dataResidencyVN: false
+
+## ---------------------------------------------------------------------------
+## Services
+## ---------------------------------------------------------------------------
+ingestion:
+  replicaCount: 3
+  image:
+    repository: ingestion
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits:   { cpu: "1",  memory: 512Mi }
+  env:
+    MQTT_BROKER: "ssl://emqx.fdi-iiot.svc:8883"
+    MQTT_TOPIC: "spBv1.0/+/DDATA/#"
+    LOG_LEVEL: info
+  podDisruptionBudget:
+    minAvailable: 2
+
+api:
+  replicaCount: 3
+  image:
+    repository: api
+  service:
+    type: ClusterIP
+    port: 8081
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 256Mi }
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    hosts:
+      - host: api.fdi-iiot.vn
+        paths: [{ path: /, pathType: Prefix }]
+    tls:
+      - hosts: [api.fdi-iiot.vn]
+        secretName: api-fdi-iiot-tls
+
+fleet:
+  replicaCount: 2
+  image:
+    repository: fleet
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+
+web:
+  replicaCount: 3
+  image:
+    repository: web
+  service:
+    type: ClusterIP
+    port: 3000
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    hosts:
+      - host: app.fdi-iiot.vn
+        paths: [{ path: /, pathType: Prefix }]
+    tls:
+      - hosts: [app.fdi-iiot.vn]
+        secretName: app-fdi-iiot-tls
+
+## ---------------------------------------------------------------------------
+## MQTT broker (EMQX). Production: deploy via the EMQX operator instead of
+## this in-line StatefulSet. Default here is the operator-managed shape.
+## ---------------------------------------------------------------------------
+emqx:
+  enabled: true
+  external: false
+  brokerURL: ""
+  replicaCount: 3
+  storage:
+    size: 50Gi
+    storageClass: gp3
+  ## mTLS cert refs (cert-manager-managed)
+  tls:
+    issuerRef:
+      name: fdi-iiot-mqtt-ca
+      kind: ClusterIssuer
+
+## ---------------------------------------------------------------------------
+## Database connections (referenced by ExternalSecret in production)
+## ---------------------------------------------------------------------------
+db:
+  metadata:
+    secretName: fdi-iiot-postgres
+  timescale:
+    secretName: fdi-iiot-timescale
+
+## ---------------------------------------------------------------------------
+## Observability
+## ---------------------------------------------------------------------------
+serviceMonitor:
+  enabled: true
+  interval: 30s
+
+## NetworkPolicies — restrict pod-to-pod traffic to the expected paths.
+networkPolicies:
+  enabled: true

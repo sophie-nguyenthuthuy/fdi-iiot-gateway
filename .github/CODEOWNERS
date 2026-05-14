@@ -1,0 +1,17 @@
+# Ownership map. Listed teams are auto-requested on PRs touching the paths.
+# The first matching pattern wins; later patterns refine.
+
+*                                @fdi-iiot/platform-eng
+
+/edge/                           @fdi-iiot/edge-eng @fdi-iiot/security
+/services/ingestion/             @fdi-iiot/platform-eng
+/services/api/                   @fdi-iiot/platform-eng @fdi-iiot/security
+/services/fleet/                 @fdi-iiot/platform-eng @fdi-iiot/security
+/web/                            @fdi-iiot/web-eng
+
+/deploy/                         @fdi-iiot/sre
+/migrations/                     @fdi-iiot/platform-eng @fdi-iiot/dba
+
+/.github/workflows/              @fdi-iiot/sre
+/docs/security.md                @fdi-iiot/security
+/docs/data-residency-vn.md       @fdi-iiot/security @fdi-iiot/legal

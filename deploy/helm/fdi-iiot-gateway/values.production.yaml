@@ -1,0 +1,21 @@
+global:
+  environment: production
+  dataResidencyVN: false
+
+ingestion:
+  replicaCount: 5
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits:   { cpu: "2",  memory: "1Gi" }
+
+api:
+  replicaCount: 5
+
+fleet:
+  replicaCount: 3
+
+emqx:
+  replicaCount: 5
+  storage:
+    size: 200Gi
+    storageClass: gp3

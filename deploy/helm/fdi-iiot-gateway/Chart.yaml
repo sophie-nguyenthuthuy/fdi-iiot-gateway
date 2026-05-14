@@ -1,0 +1,19 @@
+apiVersion: v2
+name: fdi-iiot-gateway
+description: FDI Factory IIoT Gateway-as-a-Service — cloud control plane
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - iiot
+  - manufacturing
+  - opc-ua
+  - mqtt
+  - sparkplug
+  - vietnam
+home: https://github.com/fdi-iiot/gateway
+sources:
+  - https://github.com/fdi-iiot/gateway
+maintainers:
+  - name: FDI IIoT Authors
+    email: ops@fdi-iiot.vn

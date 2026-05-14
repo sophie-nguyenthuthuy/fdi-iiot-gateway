@@ -1,0 +1,44 @@
+name: security
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"   # weekly, Monday 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  codeql:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        language: [go, javascript]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+      - uses: github/codeql-action/analyze@v3
+
+  trivy-images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image:
+          - ghcr.io/fdi-iiot/edge:latest
+          - ghcr.io/fdi-iiot/ingestion:latest
+          - ghcr.io/fdi-iiot/api:latest
+          - ghcr.io/fdi-iiot/fleet:latest
+          - ghcr.io/fdi-iiot/web:latest
+    steps:
+      - uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ matrix.image }}
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - uses: github/codeql-action/upload-sarif@v3
+        with: { sarif_file: trivy.sarif }

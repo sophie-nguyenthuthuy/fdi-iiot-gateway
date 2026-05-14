@@ -1,0 +1,63 @@
+# Sample dev config consumed by edge-gateway container.
+# In production, this file is rendered from the fleet service at provisioning.
+gateway:
+  id: gw-acme-bn-line01
+  tenant: acme
+  site: bacninh-plant1
+  line: assembly-line-01
+
+logging:
+  level: debug
+  format: json
+
+buffer:
+  path: /var/lib/fdi/buffer/queue.bolt
+  max_size_mb: 1024
+  max_age: 72h
+  flush_interval: 1s
+
+mqtt:
+  broker: ssl://emqx:8883
+  client_id: gw-acme-bn-line01
+  keepalive: 30s
+  qos: 1
+  clean_session: false
+  tls:
+    ca_file: /etc/fdi/certs/ca.pem
+    cert_file: /etc/fdi/certs/client.pem
+    key_file: /etc/fdi/certs/client.key
+    server_name: emqx
+
+sparkplug:
+  namespace: spBv1.0
+  group_id: acme
+  edge_node_id: gw-acme-bn-line01
+  rebirth_on_reconnect: true
+
+sources:
+  - kind: opcua
+    name: line01-plc
+    endpoint: opc.tcp://opcua-sim:4840
+    security_policy: None
+    security_mode: None
+    poll_interval: 1s
+    nodes:
+      - id: ns=2;s=Demo.Static.Scalar.Int32
+        alias: counter_total
+        deadband: 0
+      - id: ns=2;s=Demo.Dynamic.Scalar.Double
+        alias: temperature_c
+        deadband: 0.1
+      - id: ns=2;s=Demo.Static.Scalar.Boolean
+        alias: line_running
+        deadband: 0
+
+# Health reporting cadence
+health:
+  interval: 30s
+  topic: fdi/health/${tenant}/${gateway_id}
+
+# Remote command channel
+commands:
+  topic: fdi/cmd/${tenant}/${gateway_id}/#
+  signing_pubkey: /etc/fdi/certs/ca.pem

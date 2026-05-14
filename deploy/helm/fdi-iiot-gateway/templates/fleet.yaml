@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fdi.fullname" . }}-fleet
+  labels:
+    {{- include "fdi.componentLabels" (merge (dict "component" "fleet") .) | nindent 4 }}
+spec:
+  replicas: {{ .Values.fleet.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: fleet
+  template:
+    metadata:
+      labels:
+        {{- include "fdi.componentLabels" (merge (dict "component" "fleet") .) | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: fleet
+          image: {{ include "fdi.image" (dict "repo" .Values.fleet.image.repository "root" .) }}
+          env:
+            - name: HTTP_ADDR
+              value: ":8082"
+            - name: METADATA_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.db.metadata.secretName }}
+                  key: dsn
+            - name: CA_CERT_PATH
+              value: /etc/ca/tls.crt
+            - name: CA_KEY_PATH
+              value: /etc/ca/tls.key
+          ports:
+            - containerPort: 8082
+              name: http
+          volumeMounts:
+            - name: ca
+              mountPath: /etc/ca
+              readOnly: true
+          resources:
+            {{- toYaml .Values.fleet.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8082 }
+      volumes:
+        - name: ca
+          secret:
+            secretName: {{ include "fdi.fullname" . }}-mqtt-ca
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fdi.fullname" . }}-fleet
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: fleet
+  ports:
+    - port: 8082
+      targetPort: http

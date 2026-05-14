@@ -1,0 +1,274 @@
+# Local development stack for the FDI IIoT Gateway platform.
+#
+# Profiles:
+#   dev  — full stack: TimescaleDB, EMQX, Keycloak, services, web, OPC-UA sim, edge
+#   min  — minimal: just TimescaleDB + EMQX (for working on a single service)
+#   obs  — adds Prometheus + Grafana + Loki for observability work
+
+name: fdi-iiot
+
+# ---- Networks --------------------------------------------------------------
+networks:
+  fdi-internal:
+    driver: bridge
+  fdi-factory:
+    # Simulated "factory LAN" — only edge gateway + OPC-UA sim live here.
+    # Cloud services cannot reach the factory net, matching production reality.
+    driver: bridge
+    internal: false
+
+# ---- Volumes ---------------------------------------------------------------
+volumes:
+  timescale-data:
+  postgres-data:
+  emqx-data:
+  emqx-log:
+  keycloak-data:
+  grafana-data:
+  loki-data:
+  prom-data:
+  edge-buffer:
+
+# ---- Services --------------------------------------------------------------
+services:
+
+  # --- Storage --------------------------------------------------------------
+  timescaledb:
+    image: timescale/timescaledb:2.14.2-pg16
+    profiles: [dev, min, obs]
+    environment:
+      POSTGRES_USER: fdi
+      POSTGRES_PASSWORD: fdi
+      POSTGRES_DB: telemetry
+      TS_TUNE_MEMORY: 2GB
+      TS_TUNE_NUM_CPUS: 2
+    ports:
+      - "5433:5432"
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+      - ../../migrations/timescale:/docker-entrypoint-initdb.d:ro
+    networks: [fdi-internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fdi -d telemetry"]
+      interval: 5s
+      retries: 20
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: [dev, min]
+    environment:
+      POSTGRES_USER: fdi
+      POSTGRES_PASSWORD: fdi
+      POSTGRES_DB: metadata
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../../migrations/postgres:/docker-entrypoint-initdb.d:ro
+    networks: [fdi-internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fdi -d metadata"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    profiles: [dev]
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    ports: ["6379:6379"]
+    networks: [fdi-internal]
+
+  # --- MQTT broker (gateway uplink) -----------------------------------------
+  emqx:
+    image: emqx/emqx:5.4.0
+    profiles: [dev, min]
+    environment:
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: public
+      EMQX_LISTENERS__SSL__DEFAULT__ENABLE: "true"
+      EMQX_LISTENERS__SSL__DEFAULT__BIND: "0.0.0.0:8883"
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__VERIFY: verify_peer
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__FAIL_IF_NO_PEER_CERT: "true"
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__CACERTFILE: /opt/emqx/etc/certs/ca.pem
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__CERTFILE: /opt/emqx/etc/certs/server.pem
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__KEYFILE: /opt/emqx/etc/certs/server.key
+    ports:
+      - "1883:1883"      # plaintext (dev only, gated behind ACL)
+      - "8883:8883"      # mTLS — production listener
+      - "18083:18083"    # dashboard
+    volumes:
+      - emqx-data:/opt/emqx/data
+      - emqx-log:/opt/emqx/log
+      - ./emqx/certs:/opt/emqx/etc/certs:ro
+      - ./emqx/etc/acl.conf:/opt/emqx/etc/acl.conf:ro
+    networks: [fdi-internal, fdi-factory]
+    healthcheck:
+      test: ["CMD", "emqx_ctl", "status"]
+      interval: 10s
+      retries: 12
+
+  # --- Identity -------------------------------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    profiles: [dev]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_DB: dev-file
+    ports: ["8080:8080"]
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/fdi-realm.json:/opt/keycloak/data/import/fdi-realm.json:ro
+    networks: [fdi-internal]
+
+  # --- Cloud services -------------------------------------------------------
+  ingestion:
+    profiles: [dev]
+    build:
+      context: ../../services
+      dockerfile: ingestion/Dockerfile
+    environment:
+      MQTT_BROKER: tcp://emqx:1883
+      MQTT_CLIENT_ID: ingestion-1
+      MQTT_TOPIC: "spBv1.0/+/DDATA/#"
+      TIMESCALE_URL: "postgres://fdi:fdi@timescaledb:5432/telemetry?sslmode=disable"
+      LOG_LEVEL: debug
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    depends_on:
+      timescaledb: { condition: service_healthy }
+      emqx:        { condition: service_healthy }
+    networks: [fdi-internal]
+    restart: unless-stopped
+
+  api:
+    profiles: [dev]
+    build:
+      context: ../../services
+      dockerfile: api/Dockerfile
+    environment:
+      HTTP_ADDR: ":8081"
+      METADATA_URL: "postgres://fdi:fdi@postgres:5432/metadata?sslmode=disable"
+      TIMESCALE_URL: "postgres://fdi:fdi@timescaledb:5432/telemetry?sslmode=disable"
+      OIDC_ISSUER: "http://keycloak:8080/realms/fdi"
+      OIDC_AUDIENCE: "fdi-api"
+      LOG_LEVEL: debug
+    ports: ["8081:8081"]
+    depends_on:
+      postgres:    { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+    networks: [fdi-internal]
+    restart: unless-stopped
+
+  fleet:
+    profiles: [dev]
+    build:
+      context: ../../services
+      dockerfile: fleet/Dockerfile
+    environment:
+      HTTP_ADDR: ":8082"
+      METADATA_URL: "postgres://fdi:fdi@postgres:5432/metadata?sslmode=disable"
+      CA_KEY_PATH: /run/secrets/ca.key
+      CA_CERT_PATH: /run/secrets/ca.pem
+      OTA_BUCKET_URL: "s3://fdi-ota-local"
+      LOG_LEVEL: debug
+    ports: ["8082:8082"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [fdi-internal]
+    volumes:
+      - ./emqx/certs/ca.pem:/run/secrets/ca.pem:ro
+      - ./emqx/certs/ca.key:/run/secrets/ca.key:ro
+
+  web:
+    profiles: [dev]
+    build:
+      context: ../../web
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8081
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: dev-only-not-a-real-secret
+      OIDC_ISSUER: http://localhost:8080/realms/fdi
+      OIDC_CLIENT_ID: fdi-web
+      OIDC_CLIENT_SECRET: dev-only
+    ports: ["3000:3000"]
+    networks: [fdi-internal]
+    depends_on: [api, keycloak]
+
+  # --- Edge side (simulated factory) ----------------------------------------
+  opcua-sim:
+    profiles: [dev]
+    build:
+      context: ../../examples/opcua-simulator
+    environment:
+      SIM_PORT: "4840"
+      SIM_TAGS: "200"
+      SIM_UPDATE_HZ: "5"
+    ports: ["4840:4840"]
+    networks: [fdi-factory]
+
+  edge-gateway:
+    profiles: [dev]
+    build:
+      context: ../../edge
+    environment:
+      FDI_CONFIG: /etc/fdi/gateway.yaml
+      FDI_LOG_LEVEL: debug
+    volumes:
+      - ./edge-config/gateway.dev.yaml:/etc/fdi/gateway.yaml:ro
+      - ./emqx/certs/gateway.pem:/etc/fdi/certs/client.pem:ro
+      - ./emqx/certs/gateway.key:/etc/fdi/certs/client.key:ro
+      - ./emqx/certs/ca.pem:/etc/fdi/certs/ca.pem:ro
+      - edge-buffer:/var/lib/fdi/buffer
+    depends_on: [opcua-sim, emqx]
+    networks: [fdi-factory, fdi-internal]
+    restart: unless-stopped
+
+  # --- Observability --------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    profiles: [dev, obs]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    networks: [fdi-internal]
+
+  loki:
+    image: grafana/loki:2.9.4
+    profiles: [dev, obs]
+    command: -config.file=/etc/loki/loki.yaml
+    ports: ["3100:3100"]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    networks: [fdi-internal]
+
+  grafana:
+    image: grafana/grafana:10.4.1
+    profiles: [dev, obs]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports: ["3001:3000"]
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [fdi-internal]
+    depends_on: [prometheus, loki]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.96.0
+    profiles: [dev, obs]
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./otel/config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+    networks: [fdi-internal]

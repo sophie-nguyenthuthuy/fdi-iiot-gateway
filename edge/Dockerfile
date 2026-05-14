@@ -13,11 +13,12 @@ RUN apk add --no-cache git ca-certificates
 
 # Cache deps
 COPY go.mod go.sum* ./
-RUN go mod download
 
-# Build
+# Build (run `go mod tidy` to populate go.sum from go.mod when absent)
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    go mod tidy && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \

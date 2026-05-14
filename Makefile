@@ -32,8 +32,15 @@ help:
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_/-]+:.*?## / {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # ---- Local dev stack -------------------------------------------------------
-.PHONY: dev-up dev-down dev-logs dev-restart
-dev-up: ## Bring up the full local dev stack (TimescaleDB, EMQX, services, web, OPC-UA sim)
+.PHONY: dev-bootstrap dev-up dev-down dev-logs dev-restart
+dev-bootstrap: ## Generate dev mTLS certs into deploy/compose/emqx/certs (idempotent)
+	@if [ ! -f deploy/compose/emqx/certs/ca.pem ]; then \
+	  scripts/gen-dev-certs.sh; \
+	else \
+	  echo "dev certs already present; skipping. run scripts/gen-dev-certs.sh to regenerate."; \
+	fi
+
+dev-up: dev-bootstrap ## Bring up the full local dev stack (TimescaleDB, EMQX, services, web, OPC-UA sim)
 	docker compose -f deploy/compose/docker-compose.yml --profile dev up -d --build
 	@echo ""
 	@echo "  Dashboard:   http://localhost:3000"

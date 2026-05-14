@@ -8,14 +8,14 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8081";
 export const Gateway = z.object({
   id: z.string(),
   tenant_id: z.string(),
-  site: z.string().nullable().default(""),
-  line: z.string().nullable().default(""),
+  site: z.string().nullish().transform((v) => v ?? ""),
+  line: z.string().nullish().transform((v) => v ?? ""),
   status: z.enum(["online", "degraded", "offline"]),
   last_seen: z.string().nullable(),
-  version: z.string().nullable().default(""),
+  version: z.string().nullish().transform((v) => v ?? ""),
   buffer_depth: z.number().int().nonnegative(),
 });
-export type Gateway = z.infer<typeof Gateway>;
+export type Gateway = z.output<typeof Gateway>;
 
 export const TimeBucket = z.object({
   t: z.string(),
@@ -24,9 +24,13 @@ export const TimeBucket = z.object({
   max: z.number(),
   n: z.number().int(),
 });
-export type TimeBucket = z.infer<typeof TimeBucket>;
+export type TimeBucket = z.output<typeof TimeBucket>;
 
-async function request<T>(path: string, token: string, schema: z.ZodType<T>): Promise<T> {
+async function request<S extends z.ZodTypeAny>(
+  path: string,
+  token: string,
+  schema: S,
+): Promise<z.output<S>> {
   const res = await fetch(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",

@@ -41,7 +41,7 @@ jobs:
 
       - name: Build & push (services)
         if: matrix.component != 'edge' && matrix.component != 'web'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: services
           file: services/${{ matrix.component }}/Dockerfile
@@ -54,7 +54,7 @@ jobs:
 
       - name: Build & push edge
         if: matrix.component == 'edge'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: edge
           platforms: linux/amd64,linux/arm64
@@ -66,7 +66,7 @@ jobs:
 
       - name: Build & push web
         if: matrix.component == 'web'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: web
           platforms: linux/amd64,linux/arm64

@@ -77,13 +77,22 @@ Three independent layers, each sufficient on its own:
 1. **MQTT topic ACL.** Cert CN `gw-acme-bn-line01` may only publish to
    `spBv1.0/acme/+/+/+`. Enforced by EMQX before the message hits any of
    our code. See [deploy/compose/emqx/etc/acl.conf](../deploy/compose/emqx/etc/acl.conf).
-2. **Database RLS.** Every telemetry row carries `tenant_id`; the API
-   service sets `app.tenant_id` per request, and the Postgres policy in
-   [migrations/timescale/001_init.up.sql](../migrations/timescale/001_init.up.sql)
-   filters rows server-side.
-3. **API handler.** Every handler reads the tenant from the JWT, never
-   from request params. A path like `/v1/gateways/{id}` joins back to
-   `tenant_id` in the WHERE clause.
+2. **API handler.** Every handler reads the tenant from the JWT, never
+   from request params. Queries always include `WHERE tenant_id = $1`
+   even if a path parameter could have provided it; the WHERE clause is
+   considered defense-in-depth, not the primary control.
+3. **Database secure view.** For tools that connect directly to the
+   database (Grafana, BI), the `telemetry.samples_secure` view filters
+   on `current_setting('app.tenant_id', true)`. The customer-facing
+   `fdi_app` role is granted access only to the secure views, not the
+   raw hypertable.
+
+> **Note:** We do not use PostgreSQL RLS on the hypertable itself.
+> TimescaleDB 2.14 rejects RLS on hypertables that have continuous
+> aggregates or compression enabled (and we use both). The secure-view
+> pattern provides equivalent isolation for direct-DB access while
+> keeping continuous aggregates and compression. See the migration file
+> for the full comment.
 
 ## Failure modes we expect
 

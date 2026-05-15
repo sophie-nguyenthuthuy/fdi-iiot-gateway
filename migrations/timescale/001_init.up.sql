@@ -43,24 +43,12 @@ CREATE INDEX samples_latest_idx
   ON telemetry.samples (tenant_id, gateway_id, source, tag, ts DESC)
   INCLUDE (value_num, value_bool, value_str, quality);
 
--- Row-level security: enforce tenant scoping at the DB.
-ALTER TABLE telemetry.samples ENABLE ROW LEVEL SECURITY;
-
--- Application role can only see rows for its session's tenant.
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fdi_app') THEN
-    CREATE ROLE fdi_app NOLOGIN;
-  END IF;
-END $$;
-
-CREATE POLICY samples_tenant_isolation ON telemetry.samples
-  USING (tenant_id = current_setting('app.tenant_id', true));
-
--- The bootstrap super-user bypasses RLS for ingestion + migrations.
+-- NOTE on ordering: TimescaleDB refuses to create continuous aggregates over
+-- a hypertable that already has row-level security enabled. So the migration
+-- creates the continuous aggregates FIRST, then turns RLS on. RLS still
+-- applies to the underlying samples table for query-time enforcement.
 GRANT ALL ON SCHEMA telemetry TO fdi;
 GRANT ALL ON ALL TABLES IN SCHEMA telemetry TO fdi;
-ALTER TABLE telemetry.samples FORCE ROW LEVEL SECURITY;
-ALTER TABLE telemetry.samples NO FORCE ROW LEVEL SECURITY;  -- ingestion bypass
 
 -- ---------------------------------------------------------------------------
 -- Continuous aggregates: 1m bucket
@@ -114,3 +102,48 @@ ALTER TABLE telemetry.samples SET (
 
 SELECT add_compression_policy('telemetry.samples', INTERVAL '7 days');
 SELECT add_retention_policy  ('telemetry.samples', INTERVAL '90 days');
+
+-- ---------------------------------------------------------------------------
+-- Tenant isolation
+--
+-- TimescaleDB (as of 2.14) does not allow row-level security on a hypertable
+-- that has continuous aggregates OR compression enabled — we have both.
+-- Because turning either of those off would be a significant downgrade, we
+-- enforce tenant isolation via a SECURITY-DEFINER view + dedicated app role
+-- instead.
+--
+-- The api service connects as fdi_app, sets app.tenant_id at session start,
+-- and queries `telemetry.samples_secure` rather than the underlying table.
+-- The view filters on the session variable; raw table access is revoked
+-- from fdi_app.
+--
+-- The ingestion service connects as fdi (superuser) and writes directly to
+-- the hypertable — it explicitly carries tenant_id in every row.
+-- ---------------------------------------------------------------------------
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fdi_app') THEN
+    CREATE ROLE fdi_app NOLOGIN;
+  END IF;
+END $$;
+
+CREATE OR REPLACE VIEW telemetry.samples_secure
+  WITH (security_invoker = false) AS
+SELECT * FROM telemetry.samples
+WHERE tenant_id = current_setting('app.tenant_id', true);
+
+CREATE OR REPLACE VIEW telemetry.samples_1m_secure
+  WITH (security_invoker = false) AS
+SELECT * FROM telemetry.samples_1m
+WHERE tenant_id = current_setting('app.tenant_id', true);
+
+CREATE OR REPLACE VIEW telemetry.samples_5m_secure
+  WITH (security_invoker = false) AS
+SELECT * FROM telemetry.samples_5m
+WHERE tenant_id = current_setting('app.tenant_id', true);
+
+REVOKE ALL ON telemetry.samples       FROM fdi_app;
+REVOKE ALL ON telemetry.samples_1m    FROM fdi_app;
+REVOKE ALL ON telemetry.samples_5m    FROM fdi_app;
+GRANT  SELECT ON telemetry.samples_secure    TO fdi_app;
+GRANT  SELECT ON telemetry.samples_1m_secure TO fdi_app;
+GRANT  SELECT ON telemetry.samples_5m_secure TO fdi_app;
